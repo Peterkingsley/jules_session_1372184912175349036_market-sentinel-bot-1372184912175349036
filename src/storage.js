@@ -5,22 +5,23 @@ const CHATS_FILE = path.join(__dirname, '../chats.json');
 
 function getData() {
     if (!fs.existsSync(CHATS_FILE)) {
-        return { chats: [], isPaused: false };
+        return { chats: [], isPaused: false, isDeactivated: false };
     }
     try {
         const data = fs.readFileSync(CHATS_FILE, 'utf8');
         const parsed = JSON.parse(data);
         // Migration: handle old array format
         if (Array.isArray(parsed)) {
-            return { chats: parsed, isPaused: false };
+            return { chats: parsed, isPaused: false, isDeactivated: false };
         }
         return {
             chats: parsed.chats || [],
-            isPaused: parsed.isPaused || false
+            isPaused: parsed.isPaused || false,
+            isDeactivated: parsed.isDeactivated || false
         };
     } catch (err) {
         console.error('Error reading chats file:', err);
-        return { chats: [], isPaused: false };
+        return { chats: [], isPaused: false, isDeactivated: false };
     }
 }
 
@@ -65,10 +66,23 @@ function setPaused(paused) {
     console.log(`News posts state set to: ${paused ? 'paused' : 'resumed'}`);
 }
 
+function isDeactivated() {
+    return getData().isDeactivated;
+}
+
+function setDeactivated(deactivated) {
+    const data = getData();
+    data.isDeactivated = deactivated;
+    saveData(data);
+    console.log(`Bot deactivation state set to: ${deactivated ? 'deactivated' : 'active'}`);
+}
+
 module.exports = {
     getChats,
     addChat,
     removeChat,
     isPaused,
-    setPaused
+    setPaused,
+    isDeactivated,
+    setDeactivated
 };

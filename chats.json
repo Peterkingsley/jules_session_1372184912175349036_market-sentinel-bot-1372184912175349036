@@ -3,5 +3,6 @@
     "chat_2",
     "chat_3"
   ],
-  "isPaused": false
+  "isPaused": true,
+  "isDeactivated": true
 }
