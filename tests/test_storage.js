@@ -1,4 +1,4 @@
-const { getChats, addChat, removeChat, isPaused, setPaused } = require('../src/storage');
+const { getChats, addChat, removeChat, isPaused, setPaused, isDeactivated, setDeactivated } = require('../src/storage');
 const fs = require('fs');
 const path = require('path');
 
@@ -40,6 +40,24 @@ async function runTests() {
         console.log('✅ setPaused(false) successful');
     } else {
         console.log('❌ setPaused(false) failed');
+    }
+
+    console.log('\n--- Testing Deactivated State ---');
+    console.log('Initial isDeactivated:', isDeactivated());
+    setDeactivated(true);
+    console.log('After setDeactivated(true):', isDeactivated());
+    if (isDeactivated() === true) {
+        console.log('✅ setDeactivated(true) successful');
+    } else {
+        console.log('❌ setDeactivated(true) failed');
+    }
+
+    setDeactivated(false);
+    console.log('After setDeactivated(false):', isDeactivated());
+    if (isDeactivated() === false) {
+        console.log('✅ setDeactivated(false) successful');
+    } else {
+        console.log('❌ setDeactivated(false) failed');
     }
 
     console.log('\n--- Testing Add/Remove Chat ---');

@@ -1,4 +1,4 @@
-const { addChat, removeChat, isPaused } = require('./storage');
+const { addChat, removeChat, isPaused, isDeactivated } = require('./storage');
 const http = require('http');
 require('dotenv').config();
 const { Telegraf } = require('telegraf');
@@ -13,6 +13,21 @@ const { handleMoralisWebhook } = require('./services/autoWhaleAlerts');
 if (!process.env.BOT_TOKEN) {
     console.error('BOT_TOKEN is missing in .env file');
     process.exit(1);
+}
+
+// --- DEACTIVATION CHECK ---
+if (isDeactivated()) {
+    console.log('Bot is DEACTIVATED. Running minimal health-check server only.');
+    const PORT = process.env.PORT || 10000;
+    const server = http.createServer((req, res) => {
+        res.writeHead(200);
+        res.end('Bot Deactivated');
+    });
+    server.listen(PORT, () => {
+        console.log(`Deactivated health-check server listening on port ${PORT}`);
+    });
+    // Stop further execution of this module
+    return;
 }
 
 const bot = new Telegraf(process.env.BOT_TOKEN);
