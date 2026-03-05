@@ -1,32 +1,35 @@
 const { getLatestNews } = require('./news');
 const { getPrice } = require('./crypto');
-const { rewriteInBrandVoice } = require('./ai');
+const { generateReply } = require('./ai');
 const { isPaused, setPaused } = require('./storage');
 
 const setupCommands = (bot) => {
     bot.start((ctx) => {
-        const welcomeMsg = "welcome to the inner circle! I'm your Crypto News Educator. 📚 My goal is to help you understand complex market moves and blockchain news in simple terms. Ask me for prices with /p <coin> or just chat with me!";
+        const username = ctx.from.first_name || ctx.from.username || null;
+        const welcomeMsg = username
+            ? `gm ${username}. You just joined the training ground for Africa's next DeFi traders. Ask me prices with /p <coin> — or just chat.`
+            : `gm. You just joined the training ground for Africa's next DeFi traders. Ask me prices with /p <coin> — or just chat.`;
         ctx.reply(welcomeMsg);
     });
 
     bot.command('p', async (ctx) => {
         const coin = ctx.message.text.split(' ')[1];
-        if (!coin) return ctx.reply("Please specify a coin (e.g., /p bitcoin)");
+        if (!coin) return ctx.reply("Drop a coin name after /p — e.g. /p bitcoin");
 
         await ctx.sendChatAction('typing');
         const data = await getPrice(coin);
         if (data) {
-            const raw = `💰 ${coin.toUpperCase()}\nPrice: $${data.price}\n24h Change: ${data.change}%`;
-            const flavored = await rewriteInBrandVoice(raw);
-            ctx.reply(flavored, { parse_mode: 'Markdown', reply_to_message_id: ctx.message.message_id });
+            const raw = `${coin.toUpperCase()} is at $${data.price} with a 24h change of ${data.change}%`;
+            const flavored = await generateReply([], raw);
+            ctx.reply(flavored, { reply_to_message_id: ctx.message.message_id });
         } else {
-            ctx.reply("I couldn't find that coin. Are you sure it's not some hidden gem I haven't indexed yet? Try 'bitcoin' or 'ethereum'.");
+            ctx.reply("Can't find that coin. Try the full name — e.g. /p bitcoin or /p solana");
         }
     });
 
     bot.command('news', async (ctx) => {
         if (isPaused() && ctx.chat.type !== 'private') {
-            return ctx.reply("News posts are currently paused in groups. ⏸️");
+            return ctx.reply("News posts are paused in this group right now.");
         }
 
         await ctx.sendChatAction('typing');
@@ -36,25 +39,22 @@ const setupCommands = (bot) => {
             if (news.votes) {
                 const { positive, negative, important } = news.votes;
                 if (positive > 0 || negative > 0 || important > 0) {
-                    sentimentStr = ` (Sentiment: +${positive || 0}/-${negative || 0}, Importance: ${important || 0})`;
+                    sentimentStr = ` Sentiment: +${positive || 0}/-${negative || 0}, Importance: ${important || 0}.`;
                 }
             }
-            const raw = `Latest News: "${news.title}" (Source: ${news.domain})${sentimentStr}. Panic Score: ${news.panic_score || 'N/A'}`;
-            const flavored = await rewriteInBrandVoice(raw);
-            ctx.reply(`${flavored}
-
-🔗 [Read full article](${news.url})`, {
-                parse_mode: 'Markdown',
+            const raw = `Latest news: "${news.title}" from ${news.domain}.${sentimentStr} Panic score: ${news.panic_score || 'N/A'}`;
+            const flavored = await generateReply([], raw);
+            ctx.reply(`${flavored}\n\n${news.url}`, {
                 disable_web_page_preview: false,
                 reply_to_message_id: ctx.message.message_id
             });
         } else {
-            ctx.reply("The news wires are a bit quiet right now. Check back in a few!");
+            ctx.reply("News wires are quiet right now. Check back shortly.");
         }
     });
 
     bot.command('setbroadcast', (ctx) => {
-        ctx.reply(`This group is now registered for automated alerts and reports! 🚀\nI broadcast market intelligence to all active communities I'm part of.`);
+        ctx.reply(`Group registered for market reports and alerts. Reports go out Mon, Tue, Wed. Stay tuned.`);
     });
 
     bot.command('pausenews', async (ctx) => {
@@ -62,17 +62,14 @@ const setupCommands = (bot) => {
             try {
                 const admins = await ctx.getChatAdministrators();
                 const isAdmin = admins.some(a => a.user.id === ctx.from.id);
-                if (!isAdmin) return ctx.reply("Only admins can pause news posts.");
+                if (!isAdmin) return ctx.reply("Admins only.");
             } catch (err) {
                 console.error('Error checking admin status:', err.message);
-                // If we can't check admins, we might be in a channel or something went wrong.
-                // For safety, only allow if private or if we can verify admin.
-                if (ctx.chat.type !== 'channel') return ctx.reply("I couldn't verify your admin status.");
+                if (ctx.chat.type !== 'channel') return ctx.reply("Could not verify admin status.");
             }
         }
-
         setPaused(true);
-        ctx.reply("Automated news posts and market reports have been paused. ⏸️");
+        ctx.reply("Automated news posts paused.");
     });
 
     bot.command('resumenews', async (ctx) => {
@@ -80,24 +77,23 @@ const setupCommands = (bot) => {
             try {
                 const admins = await ctx.getChatAdministrators();
                 const isAdmin = admins.some(a => a.user.id === ctx.from.id);
-                if (!isAdmin) return ctx.reply("Only admins can resume news posts.");
+                if (!isAdmin) return ctx.reply("Admins only.");
             } catch (err) {
                 console.error('Error checking admin status:', err.message);
-                if (ctx.chat.type !== 'channel') return ctx.reply("I couldn't verify your admin status.");
+                if (ctx.chat.type !== 'channel') return ctx.reply("Could not verify admin status.");
             }
         }
-
         setPaused(false);
-        ctx.reply("Automated news posts and market reports have been resumed. ▶️");
+        ctx.reply("Automated news posts resumed.");
     });
 
     bot.command('testai', async (ctx) => {
         const text = ctx.message.text.split(' ').slice(1).join(' ');
-        if (!text) return ctx.reply("Usage: /testai <message to test>");
+        if (!text) return ctx.reply("Usage: /testai <message>");
 
         await ctx.sendChatAction('typing');
-        const response = await rewriteInBrandVoice(text);
-        ctx.reply(`[Test Mode Output]:\n\n${response}`);
+        const response = await generateReply([], text);
+        ctx.reply(response);
     });
 };
 

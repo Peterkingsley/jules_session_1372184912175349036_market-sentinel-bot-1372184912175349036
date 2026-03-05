@@ -3,7 +3,7 @@ const http = require('http');
 require('dotenv').config();
 const { Telegraf } = require('telegraf');
 const { setupCommands } = require('./commands');
-const { askAI, rewriteInBrandVoice } = require('./ai');
+const { generateGreeting, generateReply } = require('./ai');
 const { initScheduler } = require('./scheduler');
 const { getPrice, getTrendingCoins, getRandomMarketData } = require('./crypto');
 const { startMonitoring } = require('./monitor');
@@ -26,7 +26,6 @@ if (isDeactivated()) {
     server.listen(PORT, () => {
         console.log(`Deactivated health-check server listening on port ${PORT}`);
     });
-    // Stop further execution of this module
     return;
 }
 
@@ -50,133 +49,102 @@ bot.on('my_chat_member', (ctx) => {
     }
 });
 
-// To prevent 429 errors and speed up greetings, we cache market snippets
+// Cache market snippets to avoid rate limits during high-traffic greetings
 let cachedMarketSnippet = null;
 let lastCacheTime = 0;
 
-/**
- * Fetches BTC price but caches it for 5 minutes to avoid hitting
- * Gemini or CoinGecko rate limits during high-traffic greetings.
- */
 async function getOptimizedMarketSnippet() {
     const now = Date.now();
-    // Cache for 5 minutes (300,000ms)
     if (cachedMarketSnippet && (now - lastCacheTime < 300000)) {
         return cachedMarketSnippet;
     }
     try {
         const btc = await getPrice('bitcoin');
-        cachedMarketSnippet = btc ? `BTC is at $${btc.price} (${btc.change}% 24h).` : 'The market is buzzing.';
+        cachedMarketSnippet = btc ? `BTC is at $${btc.price} (${btc.change}% 24h).` : 'The market is moving.';
         lastCacheTime = now;
         return cachedMarketSnippet;
     } catch (e) {
-        return cachedMarketSnippet || 'The charts are looking spicy today.';
+        return cachedMarketSnippet || 'The charts are looking interesting today.';
     }
 }
 
 // 1. Setup Commands
 setupCommands(bot);
 
-const vibes = [
-    "patient educator",
-    "objective analyst",
-    "helpful community guide",
-    "clear translator",
-    "knowledgeable mentor"
-];
-
-// 2. Robust Group Join / New Member Handler
+// 2. New Member Handler
 bot.on('new_chat_members', async (ctx) => {
     try {
         const newMembers = ctx.message.new_chat_members;
         const botInfo = await ctx.telegram.getMe();
-        
-        // Check if the bot itself joined
+
         const isBotAdded = newMembers.some(member => member.id === botInfo.id);
 
         if (isBotAdded) {
-            const welcomeText = `welcome to the inner circle! I'm your Crypto News Educator, and I've just joined ${ctx.chat.title}! 📚 I'm here to help simplify market news and keep you informed. Use /p <coin> to check prices.`;
-            // Using a try-catch specifically for the brand rewrite to ensure the welcome always sends
-            let flavored;
+            let welcomeText;
             try {
-                flavored = await rewriteInBrandVoice(welcomeText);
+                welcomeText = await generateGreeting(ctx.chat.title || null);
             } catch (aiErr) {
-                flavored = welcomeText;
+                welcomeText = `gm. Market Sentinel is live in ${ctx.chat.title || 'this group'}. Nebula-Q training ground is open — use /p <coin> for prices.`;
             }
-            return ctx.reply(flavored);
+            return ctx.reply(welcomeText);
         }
 
-        // Filter out bots and get names
-        const humanNames = newMembers
-            .filter(m => !m.is_bot)
-            .map(m => m.username ? `@${m.username}` : m.first_name)
-            .join(', ');
+        // Filter out bots
+        const humanMembers = newMembers.filter(m => !m.is_bot);
+        if (!humanMembers.length) return;
 
-        if (!humanNames) return;
-
-        // Show "typing" status so the community knows the bot is working
         await ctx.sendChatAction('typing');
 
-        // Selection is fully random across the three sources
-        const sources = ['price', 'news', 'trending'];
-        // If news is paused, filter out news from greetings source to respect user request
-        const activeSources = isPaused() ? sources.filter(s => s !== 'news') : sources;
-        const selectedSource = activeSources[Math.floor(Math.random() * activeSources.length)];
+        // Build context data for the greeting
         let contextData = '';
+        const sources = isPaused() ? ['price', 'trending'] : ['price', 'news', 'trending'];
+        const selectedSource = sources[Math.floor(Math.random() * sources.length)];
 
         try {
             if (selectedSource === 'price') {
                 const coin = await getRandomMarketData();
-                if (coin) {
-                    contextData = `Market Update: ${coin.name} (${coin.symbol}) is currently at $${coin.price} with a 24h change of ${coin.change}%.`;
-                } else {
-                    contextData = await getOptimizedMarketSnippet();
-                }
+                contextData = coin
+                    ? `${coin.name} (${coin.symbol}) is at $${coin.price}, ${coin.change}% in the last 24h.`
+                    : await getOptimizedMarketSnippet();
             } else if (selectedSource === 'news') {
                 const news = await getLatestNews();
-                if (news) {
-                    let sentimentStr = '';
-                    if (news.votes) {
-                        const { positive, negative, important } = news.votes;
-                        if (positive > 0 || negative > 0 || important > 0) {
-                            sentimentStr = ` (Sentiment: +${positive || 0}/-${negative || 0}, Importance: ${important || 0})`;
-                        }
-                    }
-                    contextData = `Latest News: "${news.title}" (Source: ${news.domain})${sentimentStr}. Panic Score: ${news.panic_score || 'N/A'}.`;
-                } else {
-                    contextData = await getOptimizedMarketSnippet();
-                }
+                contextData = news
+                    ? `Latest: "${news.title}" from ${news.domain}.`
+                    : await getOptimizedMarketSnippet();
             } else if (selectedSource === 'trending') {
                 const trending = await getTrendingCoins();
                 if (trending && trending.length > 0) {
-                    const randomTrending = trending[Math.floor(Math.random() * trending.length)];
-                    contextData = `Trending Alert: ${randomTrending.name} (${randomTrending.symbol}) is currently trending on CoinGecko at rank #${randomTrending.market_cap_rank}.`;
+                    const pick = trending[Math.floor(Math.random() * trending.length)];
+                    contextData = `${pick.name} (${pick.symbol}) is trending on CoinGecko right now.`;
                 } else {
                     contextData = await getOptimizedMarketSnippet();
                 }
             }
         } catch (fetchErr) {
-            console.error('Data Fetch Error in Greeting:', fetchErr.message);
+            console.error('Data fetch error in greeting:', fetchErr.message);
             contextData = await getOptimizedMarketSnippet();
         }
 
-        const randomVibe = vibes[Math.floor(Math.random() * vibes.length)];
-        const prompt = `
-            [Vibe: ${randomVibe}]
-            Task: Greet these new members: ${humanNames}.
-            Context: They just joined the crypto community. ${contextData}
-            Style: Friendly, clear, and educational. Explain the market data simply if it's there.
-            Requirement: One single concise message. Ensure you mention each member by their provided handle or name to tag them. The total length MUST be under 407 characters.
-            Instruction: You MUST start the message with exactly "welcome to the inner circle". Your goal is to make them feel informed and welcome without using hype or jargon.
-        `;
+        // Build names string for the greeting
+        const names = humanMembers
+            .map(m => m.username ? `@${m.username}` : m.first_name)
+            .join(', ');
 
-        const response = await askAI(prompt);
-        await ctx.reply(response, { parse_mode: 'Markdown' });
+        // Generate greeting using the Nebula-Q brand voice
+        let greetingText;
+        try {
+            const prompt = `New members just joined the Nebula-Q Telegram group: ${names}. Market context: ${contextData}. Write a welcome message greeting them by name.`;
+            greetingText = await generateReply([], prompt);
+        } catch (aiErr) {
+            console.error('AI greeting error:', aiErr.message);
+            greetingText = `gm ${names}. Welcome to Nebula-Q — the training ground for Africa's next DeFi traders. Use /p <coin> to check prices.`;
+        }
+
+        await ctx.reply(greetingText);
 
     } catch (error) {
-        console.error('Greeting Error:', error.message);
-        // Fallback message if AI or Telegram API fails
-        ctx.reply("welcome to the inner circle! I'm here to help you understand the market. 📚").catch(() => {});
+        console.error('Greeting error:', error.message);
+        ctx.reply("gm. Welcome to Nebula-Q. Use /p <coin> to check prices.").catch(() => {});
     }
 });
 
@@ -187,7 +155,6 @@ startMonitoring(bot);
 // --- SERVER SETUP ---
 const PORT = process.env.PORT || 10000;
 const RENDER_EXTERNAL_URL = process.env.RENDER_EXTERNAL_URL;
-const secretToken = process.env.WEBHOOK_SECRET || 'market_sentinel_secret';
 
 const server = http.createServer((req, res) => {
     if (req.method === 'POST' && req.url === '/webhook') {
@@ -216,13 +183,14 @@ const server = http.createServer((req, res) => {
                 res.statusCode = 200;
                 res.end('OK');
             } catch (err) {
-                console.error('Moralis Webhook processing error:', err);
+                console.error('Moralis webhook error:', err);
                 res.statusCode = 500;
                 res.end();
             }
         });
         return;
     }
+
     res.writeHead(200);
     res.end('Bot Active');
 });
@@ -230,9 +198,8 @@ const server = http.createServer((req, res) => {
 server.listen(PORT, () => {
     console.log(`Server listening on port ${PORT}`);
     if (RENDER_EXTERNAL_URL) {
-        bot.telegram.setWebhook(`${RENDER_EXTERNAL_URL}/webhook`, { 
-            secret_token: secretToken,
-            drop_pending_updates: true 
+        bot.telegram.setWebhook(`${RENDER_EXTERNAL_URL}/webhook`, {
+            drop_pending_updates: true
         }).then(() => console.log('Webhook configured.'));
     } else {
         bot.launch().then(() => console.log('Bot started via polling.'));
