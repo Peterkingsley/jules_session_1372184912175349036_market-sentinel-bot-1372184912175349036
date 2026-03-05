@@ -1,4 +1,4 @@
-const { addChat, removeChat } = require('./storage');
+const { addChat, removeChat, isPaused, isDeactivated } = require('./storage');
 const http = require('http');
 require('dotenv').config();
 const { Telegraf } = require('telegraf');
@@ -13,6 +13,21 @@ const { handleMoralisWebhook } = require('./services/autoWhaleAlerts');
 if (!process.env.BOT_TOKEN) {
     console.error('BOT_TOKEN is missing in .env file');
     process.exit(1);
+}
+
+// --- DEACTIVATION CHECK ---
+if (isDeactivated()) {
+    console.log('Bot is DEACTIVATED. Running minimal health-check server only.');
+    const PORT = process.env.PORT || 10000;
+    const server = http.createServer((req, res) => {
+        res.writeHead(200);
+        res.end('Bot Deactivated');
+    });
+    server.listen(PORT, () => {
+        console.log(`Deactivated health-check server listening on port ${PORT}`);
+    });
+    // Stop further execution of this module
+    return;
 }
 
 const bot = new Telegraf(process.env.BOT_TOKEN);
@@ -104,7 +119,9 @@ bot.on('new_chat_members', async (ctx) => {
 
         // Selection is fully random across the three sources
         const sources = ['price', 'news', 'trending'];
-        const selectedSource = sources[Math.floor(Math.random() * sources.length)];
+        // If news is paused, filter out news from greetings source to respect user request
+        const activeSources = isPaused() ? sources.filter(s => s !== 'news') : sources;
+        const selectedSource = activeSources[Math.floor(Math.random() * activeSources.length)];
         let contextData = '';
 
         try {
