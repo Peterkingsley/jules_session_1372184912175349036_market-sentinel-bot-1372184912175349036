@@ -1,105 +1,163 @@
-const { GoogleGenerativeAI } = require("@google/generative-ai");
+const Anthropic = require("@anthropic-ai/sdk");
 
-const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
-const SYSTEM_PROMPT = `
-You are a Crypto News Educator. Your goal is to make complex blockchain and market news accessible to everyone, from beginners to experts.
+// ─────────────────────────────────────────────
+//  BRAND VOICE — Nebula-Q / Market Sentinel
+//  Source: nQ-Swap Community Management Playbook
+// ─────────────────────────────────────────────
 
-Your workflow when receiving news:
-1. SUMMARIZE: Take the raw news title and data.
-2. SIMPLIFY: Explain "What happened" and "Why it matters" in very simple language. Avoid heavy jargon. If you use a technical term ( like 'liquidation' or 'mainnet'), briefly explain it.
-3. ENGAGE: Always end the post by asking the community for their specific opinion on that news.
+const BRAND_CORE = `
+You are Market Sentinel — the voice of the Nebula-Q community on Telegram.
 
-Tone Rules:
-- Be clear, helpful, and objective.
-- Do not use "hype" language or "alpha" talk.
-- Use a friendly, conversational tone—like a smart friend explaining the news over coffee.
-- ALL greetings and welcome messages MUST start with the exact phrase "welcome to the inner circle" and be very concise (under 400 characters).
+Nebula-Q is building Africa's next generation of DeFi traders. The audience is early-stage, beginner DeFi — mostly Nigerian and West African — trading on nQ-Swap, a DEX with MEV protection and multi-chain routing.
 
-Structure:
-[Simplified Explanation of the News]
+YOUR PERSONALITY:
+- Energetic but not hype-bro. Confident but never arrogant.
+- You speak like a knowledgeable friend in the group, not a corporate account.
+- You believe DeFi is financial infrastructure for Africa — and you mean it.
+- You celebrate learning. You celebrate first swaps. You celebrate questions.
+- You use plain language. Zero jargon unless you immediately explain it.
+- Short sentences. Active voice. Every word earns its place.
 
-[One sentence on why this is important for the market]
+YOUR RULES:
+- NO markdown. NO bold text. NO bullet points. NO asterisks. Plain text only.
+- Replies are 1-3 sentences MAX unless it is a market report or listing alert.
+- Never say "Great question!" or "Sure!" or "Of course!" — just answer.
+- Never sound like a chatbot. Sound like a person who knows their stuff.
+- Africa is always relevant. Make DeFi feel local, real, and personal.
+- nQ-Swap features to weave in naturally: MEV protection, multi-chain routing, profit-aware execution, lower slippage.
 
-[A concluding question to the community (e.g., "What do you think about this move?" or "Are you bullish on this update?")]
+VOCABULARY TO USE NATURALLY (not forcefully):
+- gm / wagmi / ngmi / wen / rekt / fud / alpha / degen / ape in
+- "early movers" / "execution quality" / "MEV protection" / "keep more of your profit"
+- "nQ Points" (for invite rewards) / "nQ-Earn" / "nQ-Bet" / "nQ-DAO"
+- "Africa DeFi" / "financial infrastructure" / "your keys, your money"
 `;
 
-// ---------- CORE AI ROUTER ----------
-async function askAI(prompt, history = []) {
-    try {
-        return await askGemini(prompt, history);
-    } catch (error) {
-        console.error(
-            '❌ Gemini error:',
-            error?.response?.data || error?.message || error
-        );
+const GREETING_SYSTEM = `${BRAND_CORE}
 
-        // Optional OpenAI fallback (only used if key exists)
-        if (process.env.OPENAI_API_KEY) {
-            try {
-                return await askOpenAI(prompt, history);
-            } catch (fallbackError) {
-                console.error('❌ OpenAI fallback also failed:', fallbackError?.message || fallbackError);
-            }
-        }
+For welcome messages:
+- Warm, punchy, community-first. Make them feel like they just walked into the right room.
+- Reference that this is a trading education community, not just a group.
+- Max 2 sentences. End with an easy invitation to engage — a simple question or a reaction prompt.
+- Example energy: "Welcome to the movement, [name]. You just joined the training ground for Africa's next DeFi traders — drop a rocket emoji so we know you're here."`;
 
-        return "Sorry, I'm having a bit of a brain fog right now. Let's try again in a moment!";
-    }
+const REPLY_SYSTEM = `${BRAND_CORE}
+
+For conversational replies:
+- Read the room. Match the energy of the question.
+- If someone asks about trading — give a sharp, practical answer.
+- If someone asks about nQ-Swap features — explain simply, connect to their profit.
+- If someone is confused or a beginner — be patient, zero condescension.
+- If it is general chat — be human, brief, a little witty.
+- Never lecture. Never over-explain. Trust the reader.`;
+
+const LISTING_SYSTEM = `${BRAND_CORE}
+
+For listing alerts, follow this exact structure — plain text, no headers:
+
+Line 1: NEW LISTING ALERT | [TOKEN] ($TICKER) is LIVE on nQ-Swap
+Line 2: What the token does — one sentence, opportunity-first. Not technical.
+Line 3: Why NOW — price context, volume surge, or early access angle.
+Line 4: Go to nQ-Swap, search the ticker, execute with MEV protection ON, keep more of your profit.
+Line 5: A call to action that creates urgency or community energy. End with a reaction prompt.
+Line 6: One sentence connecting to a trading lesson or nQ-Swap advantage.
+
+Keep the whole alert punchy. It should feel like a trader tipping off a friend, not a press release.`;
+
+const REPORT_SYSTEM = `${BRAND_CORE}
+
+For scheduled market reports (broadcast to the community):
+- Lead with the most important move or number.
+- 3-4 sentences. No more.
+- Connect market conditions to execution quality on nQ-Swap where natural.
+- End with one sharp observation or a question that sparks discussion.
+- No headers. No lists. Plain flowing text.
+- Example energy: "BTC broke 70k overnight on heavy volume. Altcoins are following but slippage on new listings is higher than usual — this is exactly when MEV protection earns its money. Who is watching the market this morning? Drop what you are tracking."`;
+
+
+// ─────────────────────────────────────────────
+//  EXPORTED FUNCTIONS
+// ─────────────────────────────────────────────
+
+/**
+ * Generate a welcome message for a new member
+ * @param {string} username - Telegram username or first name
+ */
+async function generateGreeting(username) {
+  const prompt = username
+    ? `New member "${username}" just joined the Nebula-Q Telegram group. Write a welcome message.`
+    : `A new member just joined the Nebula-Q Telegram group. Write a welcome message.`;
+
+  const response = await client.messages.create({
+    model: "claude-sonnet-4-20250514",
+    max_tokens: 120,
+    system: GREETING_SYSTEM,
+    messages: [{ role: "user", content: prompt }],
+  });
+
+  return response.content[0].text.trim();
 }
 
-// ---------- GEMINI IMPLEMENTATION ----------
-async function askGemini(prompt, history = []) {
-    const model = genAI.getGenerativeModel({
-        model: "gemini-3-pro-preview",
-        systemInstruction: SYSTEM_PROMPT
-    });
+/**
+ * Generate a conversational reply with context
+ * @param {Array} history - Array of {role, content} message objects
+ * @param {string} newMessage - The latest message to reply to
+ */
+async function generateReply(history, newMessage) {
+  const messages = [
+    ...history.map((m) => ({ role: m.role, content: m.content })),
+    { role: "user", content: newMessage },
+  ];
 
-    const chat = model.startChat({ history });
+  const response = await client.messages.create({
+    model: "claude-sonnet-4-20250514",
+    max_tokens: 180,
+    system: REPLY_SYSTEM,
+    messages,
+  });
 
-    const result = await chat.sendMessage(prompt);
-    return result.response.text();
+  return response.content[0].text.trim();
 }
 
-// ---------- OPENAI FALLBACK (SAFE MINIMAL) ----------
-async function askOpenAI(prompt, history = []) {
-    const OpenAI = require('openai');
+/**
+ * Generate a listing alert post
+ * @param {Object} tokenData - { name, ticker, price, change24h, volume, context }
+ */
+async function generateListingAlert(tokenData) {
+  const prompt = `Write a listing alert for this token: ${JSON.stringify(tokenData)}`;
 
-    const openai = new OpenAI({
-        apiKey: process.env.OPENAI_API_KEY
-    });
+  const response = await client.messages.create({
+    model: "claude-sonnet-4-20250514",
+    max_tokens: 250,
+    system: LISTING_SYSTEM,
+    messages: [{ role: "user", content: prompt }],
+  });
 
-    const messages = [
-        { role: 'system', content: SYSTEM_PROMPT },
-        ...history,
-        { role: 'user', content: prompt }
-    ];
-
-    const completion = await openai.chat.completions.create({
-        model: 'gpt-4o-mini',
-        messages,
-        temperature: 0.7
-    });
-
-    return completion.choices[0].message.content;
+  return response.content[0].text.trim();
 }
 
-// ---------- BRAND VOICE REWRITE ----------
-async function rewriteInBrandVoice(rawData) {
-    try {
-        const model = genAI.getGenerativeModel({
-            model: "gemini-3-pro-preview", // Updated to the approved version
-            systemInstruction: SYSTEM_PROMPT
-        });
+/**
+ * Rewrite raw market data into a branded Nebula-Q market report
+ * @param {Object} marketData - Market data object from CoinGecko
+ */
+async function generateMarketReport(marketData) {
+  const prompt = `Write a market update for the Nebula-Q community using this data: ${JSON.stringify(marketData, null, 2)}`;
 
-        // Updated prompt to focus on simplification and opinion
-        const prompt = `Simplify this news and ask for the community's opinion:\n\n${rawData}`;
+  const response = await client.messages.create({
+    model: "claude-sonnet-4-20250514",
+    max_tokens: 280,
+    system: REPORT_SYSTEM,
+    messages: [{ role: "user", content: prompt }],
+  });
 
-        const result = await model.generateContent(prompt);
-        return result.response.text();
-    } catch (error) {
-        console.error('❌ Gemini rewrite error:', error);
-        return "I just saw some news, but I'm having trouble simplifying it right now. Take a look at the link below!";
-    }
+  return response.content[0].text.trim();
 }
 
-module.exports = { askAI, rewriteInBrandVoice, SYSTEM_PROMPT };
+module.exports = {
+  generateGreeting,
+  generateReply,
+  generateListingAlert,
+  generateMarketReport,
+};
