@@ -1,8 +1,1 @@
-{
-  "chats": [
-    "chat_2",
-    "chat_3"
-  ],
-  "isPaused": true,
-  "isDeactivated": true
-}
+{"chats":["chat_2","chat_3"],"isPaused":false,"isDeactivated":false}
