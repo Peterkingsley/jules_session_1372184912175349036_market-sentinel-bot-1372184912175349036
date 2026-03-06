@@ -1,6 +1,6 @@
 require('dotenv').config();
 const { getPrice, getTopTokens } = require('../src/crypto');
-const { rewriteInBrandVoice } = require('../src/ai');
+const { generateReply } = require('../src/ai');
 
 async function runTests() {
     console.log('--- Testing Crypto Module ---');
@@ -21,7 +21,7 @@ async function runTests() {
     console.log('\n--- Testing AI Module ---');
     const rawData = 'BTC is at $60,000, up 5% today.';
     try {
-        const flavored = await rewriteInBrandVoice(rawData);
+        const flavored = await generateReply([], rawData);
         console.log('Raw:', rawData);
         console.log('AI Flavored:', flavored);
     } catch (e) {

@@ -95,6 +95,20 @@ const setupCommands = (bot) => {
         const response = await generateReply([], text);
         ctx.reply(response);
     });
+
+    bot.on('text', async (ctx) => {
+        // Only respond to non-command messages in private chats
+        if (ctx.chat.type === 'private' && !ctx.message.text.startsWith('/')) {
+            await ctx.sendChatAction('typing');
+            try {
+                const response = await generateReply([], ctx.message.text);
+                ctx.reply(response);
+            } catch (err) {
+                console.error('Error generating reply:', err.message);
+                ctx.reply("The wires are a bit crossed. Try again in a second.");
+            }
+        }
+    });
 };
 
 module.exports = { setupCommands };
